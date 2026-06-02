@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Arena Vida - Agendamento</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- React, ReactDOM, Babel -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script crossorigin src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.244.0/dist/lucide.min.js"></script>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen flex justify-center items-center p-6 font-sans">
+  <main id="root" class="w-full max-w-md"></main>
+
+  <script type="text/babel">
+    // Lista de esportes com ícones Lucide e emoji de fallback
+    const SPORTS = [
+      { id: 'volei', label: 'Vôlei', icon: 'Volleyball', emoji: '🏐' },
+      { id: 'beachtennis', label: 'Beach Tennis', icon: 'TennisBall', emoji: '🎾' },
+      { id: 'futebol', label: 'Futebol', icon: 'SoccerBall', emoji: '⚽' }
+    ];
+
+    const IDENTIFICADORES = ['Pastor', 'Coordenador', 'Líder de Ministério', 'Líder de LGF'];
+
+    const { ChevronLeft, CheckCircle } = lucide;
+
+    // Função para aplicar máscara brasileira de telefone enquanto digita
+    function MascaraTelefone(value) {
+      let nums = value.replace(/\D/g, '').slice(0, 11);
+      if (nums.length > 10) {
+        return `(${nums.slice(0,2)}) ${nums.slice(2,3)}${nums.slice(3,7)}-${nums.slice(7,11)}`;
+      }
+      if (nums.length > 6) {
+        return `(${nums.slice(0,2)}) ${nums.slice(2,6)}-${nums.slice(6,10)}`;
+      }
+      if (nums.length > 2) {
+        return `(${nums.slice(0,2)}) ${nums.slice(2)}`;
+      }
+      if (nums.length > 0) {
+        return `(${nums}`;
+      }
+      return '';
+    }
+
+    function validarEmail(email) {
+      const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      return re.test(email.toLowerCase());
+    }
+
+    function pad(num) {
+      return num.toString().padStart(2,'0');
+    }
+
+    function formatDateISO(date) {
+      return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}`;
+    }
+
+    function urlEncodedWhatsApp(numero, mensagem) {
+      const num = numero.replace(/\D/g,'');
+      return `https://wa.me/${num}?text=${encodeURIComponent(mensagem)}`;
+    }
+
+    function IconSports({ id }) {
+      const sport = SPORTS.find(s => s.id === id);
+      if (!sport) return null;
+      const Comp = lucide[sport.icon];
+      if (Comp) return <Comp className="w-10 h-10" />;
+      return <span className="text-4xl" aria-hidden="true">{sport.emoji}</span>;
+    }
+
+    function IndexApp() {
+      const [etapa, setEtapa] = React.useState(1);
+
+      const [esporte, setEsporte] = React.useState(null);
+      const [data, setData] = React.useState('');
+      const [horariosDisponiveis, setHorariosDisponiveis] = React.useState([]);
+      const [horarioSelecionado, setHorarioSelecionado] = React.useState('');
+
+      const [nome, setNome] = React.useState('');
+      const [email, setEmail] = React.useState('');
+      const [whatsapp, setWhatsapp] = React.useState('');
+      const [identificador, setIdentificador] = React.useState('');
+
+      const [msgErro, setMsgErro] = React.useState('');
+      const [msgSucesso, setMsgSucesso] = React.useState('');
+
+      const [tempoSlot, setTempoSlot] = React.useState(60);
+
+      React.useEffect(() => {
+        (async () => {
+          try {
+            const res = await fetch('/api/config');
+            const cfg = await res.json();
+            const val = cfg && cfg.tempo_slot ? Number(cfg.tempo_slot) : 60;
+            setTempoSlot(val > 0 ? val : 60);
+          } catch (e) {
+            setTempoSlot(60);
+          }
+        })();
+      }, []);
+
+      function gerarHorarios() {
+        const result = [];
+        const inicio = 8*60;
+        const fim = 22*60;
+        for (let min = inicio; min < fim; min += tempoSlot) {
+          const h = Math.floor(min / 60);
+          const m = min % 60;
+          result.push(`${pad(h)}:${pad(m)}`);
+        }
+        return result;
+      }
+
+      React.useEffect(() => {
+        async function buscarHorarios() {
+          setHorarioSelecionado('');
+          if (!data || !esporte) {
+            setHorariosDisponiveis([]);
+            return;
+          }
+          const horariosFull = gerarHorarios();
+          try {
+            const res = await fetch(`/api/agendamentos?data=${encodeURIComponent(data)}&esporte=${encodeURIComponent(esporte)}`);
+            if (!res.ok) {
+              setHorariosDisponiveis(horariosFull.map(h => ({ hora: h, livre: true })));
+              return;
+            }
+            const ags = await res.json();
+            const ocupados = ags.map(a => a.hora);
+            const disponiveis = horariosFull.map(h => ({
+              hora: h,
+              livre: !ocupados.includes(h)
+            }));
+            setHorariosDisponiveis(disponiveis);
+          } catch (e) {
+            setHorariosDisponiveis(horariosFull.map(h => ({ hora: h, livre: true })));
+          }
+        }
+        buscarHorarios();
+      }, [data, esporte, tempoSlot]);
+
+      function resetForm() {
+        setEsporte(null);
+        setData('');
+        setHorarioSelecionado('');
+        setNome('');
+        setEmail('');
+        setWhatsapp('');
+        setIdentificador('');
+        setMsgErro('');
+        setMsgSucesso('');
+        setEtapa(1);
+      }
+
+      async function handleFinalizar() {
+        setMsgErro('');
+        setMsgSucesso('');
+
+        if (!nome.trim()) {
+          setMsgErro('Por favor, informe seu nome completo.');
+          return;
+        }
+        if (!validarEmail(email)) {
+          setMsgErro('E-mail inválido.');
+          return;
+        }
+        if (!identificador) {
+          setMsgErro('Escolha um Identificador.');
+          return;
+        }
+        if (!whatsapp || whatsapp.replace(/\D/g, '').length < 10) {
+          setMsgErro('Informe um WhatsApp válido.');
+          return;
+        }
+
+        try {
+          const res = await fetch('/api/agendamentos', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              nome: nome.trim(),
+              email: email.toLowerCase(),
+              whatsapp,
+              identificador,
+              esporte,
+              data,
+              hora: horarioSelecionado
+            })
+          });
+
+          if (res.status === 403) {
+            setMsgErro('Apenas Líderes podem agendar.');
+            return;
+          }
+          if (res.status === 409) {
+            setMsgErro('Este horário acabou de ser reservado. Escolha outro.');
+            return;
+          }
+          if (!res.ok) {
+            setMsgErro('Erro ao salvar agendamento.');
+            return;
+          }
+
+          setMsgSucesso('Agendamento concluído com sucesso!');
+          setEtapa(4);
+        } catch (e) {
+          setMsgErro('Erro inesperado ao finalizar agendamento.');
+        }
+      }
+
+      function mensagemWhatsApp() {
+        return `Confirmação de Agendamento - Arena Vida
+Cliente: ${nome.trim()} (${identificador})
+Data: ${data}
+Hora: ${horarioSelecionado}
+Esporte: ${SPORTS.find(s => s.id === esporte)?.label || ''}
+Status: Agendamento Confirmado (Gratuito)
+Para agendar/alterar -> ${window.location.href}`;
+      }
+
+      function CardEsporte({ sport, selected, onSelect }) {
+        return (
+          <button
+            type="button"
+            onClick={() => onSelect(sport.id)}
+            className={`flex flex-col items-center gap-2 p-4 rounded-lg border-2 focus:ring-4 focus:ring-green-500 focus:outline-none transition ${
+              selected ? 'border-green-500 bg-green-900' : 'border-gray-700 hover:border-green-500'
+            }`}
+            aria-pressed={selected}
+            aria-label={`Selecionar esporte ${sport.label}`}
+          >
+            <IconSports id={sport.id} />
+            <span className="text-lg font-semibold">{sport.label}</span>
+          </button>
+        );
+      }
+
+      function StepDataHora() {
+        const minDate = formatDateISO(new Date());
+        return (
+          <>
+            <label htmlFor="data" className="block mb-2 font-semibold">Escolha a Data</label>
+            <input
+              type="date"
+              id="data"
+              className="w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-gray-100"
+              value={data}
+              onChange={e => setData(e.target.value)}
+              min={minDate}
+              required
+              aria-required="true"
+            />
+            {!data ? null : (
+              <>
+                <p className="mt-4 mb-2 font-semibold">Horários Disponíveis</p>
+                <div className="grid grid-cols-3 gap-2 max-h-60 overflow-auto">
+                  {horariosDisponiveis.map(({ hora, livre }) => (
+                    <button
+                      type="button"
+                      key={hora}
+                      onClick={() => livre && setHorarioSelecionado(hora)}
+                      disabled={!livre}
+                      className={`rounded px-2 py-1 text-center font-semibold transition focus:outline-none focus:ring-2 focus:ring-green-400 ${
+                        !livre ? 'bg-gray-700 text-gray-500 cursor-not-allowed' :
+                          hora === horarioSelecionado ? 'bg-green-600 text-white' : 'bg-gray-800 hover:bg-green-700'
+                      }`}
+                      aria-pressed={hora === horarioSelecionado}
+                      aria-label={`${hora} ${livre ? '' : '(ocupado)'}`}
+                    >
+                      {hora}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </>
+        );
+      }
+
+      function StepFormulario() {
+        return (
+          <form
+            onSubmit={e => {
+              e.preventDefault();
+              handleFinalizar();
+            }}
+            className="space-y-4"
+            noValidate
+            aria-label="Formulário para finalizar agendamento"
+          >
+            <div>
+              <label htmlFor="nome" className="block mb-1 font-semibold">Nome Completo</label>
+              <input
+                id="nome" type="text" className="w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-gray-100"
+                value={nome} onChange={e => setNome(e.target.value)} required autoComplete="name"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="email" className="block mb-1 font-semibold">E-mail</label>
+              <input
+                id="email" type="email" className="w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-gray-100"
+                value={email} onChange={e => setEmail(e.target.value)} required autoComplete="email"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="whatsapp" className="block mb-1 font-semibold">WhatsApp</label>
+              <input
+                id="whatsapp" type="text" inputMode="numeric" maxLength="15"
+                className="w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-gray-100"
+                value={whatsapp} onChange={e => setWhatsapp(MascaraTelefone(e.target.value))}
+                placeholder="(XX) 9XXXX-XXXX"
+                required
+                autoComplete="tel"
+                aria-describedby="help-whatsapp"
+              />
+              <small id="help-whatsapp" className="text-gray-400 text-xs">Formato (XX) 9XXXX-XXXX</small>
+            </div>
+
+            <div>
+              <label htmlFor="identificador" className="block mb-1 font-semibold">Identificador</label>
+              <select
+                id="identificador"
+                className="w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-gray-100"
+                value={identificador}
+                onChange={e => setIdentificador(e.target.value)}
+                required
+                aria-required="true"
+              >
+                <option value="">Selecione...</option>
+                {IDENTIFICADORES.map(opt => (
+                  <option key={opt} value={opt}>{opt}</option>
+                ))}
+              </select>
+            </div>
+
+            {msgErro && <p className="text-red-500 font-semibold">{msgErro}</p>}
+            {msgSucesso && <p className="text-green-500 font-semibold">{msgSucesso}</p>}
+
+            <button
+              type="submit"
+              className="w-full bg-green-600 hover:bg-green-700 py-3 rounded font-semibold"
+              aria-disabled={!!msgErro}
+            >
+              Finalizar Agendamento
+            </button>
+          </form>
+        );
+      }
+
+      function StepSucesso() {
+        return (
+          <div className="text-center space-y-4">
+            <CheckCircle className="mx-auto text-green-500 w-16 h-16" />
+            <h2 className="text-2xl font-bold">Agendamento Confirmado!</h2>
+            <p>Obrigado, {nome.trim()}. Seu agendamento para {SPORTS.find(s => s.id === esporte)?.label} em {data} às {horarioSelecionado} foi realizado com sucesso.</p>
+            <a
+              href={urlEncodedWhatsApp(whatsapp, mensagemWhatsApp())}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="block bg-green-600 hover:bg-green-700 text-white font-semibold py-3 rounded"
+            >
+              Enviar Confirmação via WhatsApp
+            </a>
+            <button onClick={resetForm} className="underline text-gray-300 hover:text-white mt-4">Fazer novo agendamento</button>
+          </div>
+        );
+      }
+
+      return (
+        <section aria-live="polite" role="main" className="w-full p-6 bg-gray-800 rounded shadow-lg space-y-8 text-gray-100">
+          <h1 className="text-3xl font-bold mb-4 text-center text-green-400">Arena Vida - Agendamento</h1>
+
+          <nav className="flex justify-center space-x-6 mb-6" aria-label="Progresso do agendamento">
+            {[1, 2, 3, 4].map(num => (
+              <div key={num} className={`rounded-full w-10 h-10 flex items-center justify-center font-bold cursor-default select-none ${
+                etapa === num ? 'bg-green-500 text-white' : 'bg-gray-700 text-gray-400'
+              }`} aria-current={etapa === num ? 'step' : undefined}>
+                {num}
+              </div>
+            ))}
+          </nav>
+
+          {etapa === 1 && (
+            <div aria-label="Etapa 1 - Seleção de esporte">
+              <h2 className="mb-4 text-xl font-semibold text-center">Escolha o Esporte</h2>
+              <div className="grid grid-cols-3 gap-4">
+                {SPORTS.map(sport => (
+                  <CardEsporte key={sport.id} sport={sport} selected={esporte === sport.id} onSelect={setEsporte} />
+                ))}
+              </div>
+              <button
+                className="mt-6 w-full bg-green-600 hover:bg-green-700 py-3 rounded font-semibold disabled:opacity-50"
+                disabled={!esporte}
+                onClick={() => setEtapa(2)}
+                aria-disabled={!esporte}
+              >
+                Próximo
+              </button>
+            </div>
+          )}
+
+          {etapa === 2 && (
+            <div aria-label="Etapa 2 - Escolha data e horário">
+              <button className="mb-4 flex items-center gap-2 text-green-400 hover:text-green-600 focus:outline-none" onClick={() => setEtapa(1)}>
+                <ChevronLeft className="w-5 h-5" /> Voltar
+              </button>
+              <StepDataHora />
+              <button
+                className="mt-6 w-full bg-green-600 hover:bg-green-700 py-3 rounded font-semibold disabled:opacity-50"
+                disabled={!data || !horarioSelecionado}
+                onClick={() => setEtapa(3)}
+                aria-disabled={!data || !horarioSelecionado}
+              >
+                Próximo
+              </button>
+            </div>
+          )}
+
+          {etapa === 3 && (
+            <div aria-label="Etapa 3 - Formulário de dados">
+              <button className="mb-4 flex items-center gap-2 text-green-400 hover:text-green-600 focus:outline-none" onClick={() => setEtapa(2)}>
+                <ChevronLeft className="w-5 h-5" /> Voltar
+              </button>
+              <StepFormulario />
+            </div>
+          )}
+
+          {etapa === 4 && (
+            <StepSucesso />
+          )}
+        </section>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<IndexApp />);
+  </script>
+</body>
+</html>
