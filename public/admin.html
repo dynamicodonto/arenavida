@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Arena Vida - Admin</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- React, ReactDOM, Babel -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script crossorigin src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.244.0/dist/lucide.min.js"></script>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen flex justify-center items-center p-4 font-sans">
+  <div id="root" class="w-full max-w-5xl"></div>
+
+  <script type="text/babel">
+    const STATES = {
+      LOGIN: 'login',
+      CADASTRO: 'cadastro',
+      DEFINICAO_SENHA: 'definicao_senha',
+      DASHBOARD: 'dashboard'
+    };
+
+    const { LogIn, UserPlus, LogOut, X } = lucide;
+
+    function validarEmail(email) {
+      const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      return re.test(email.toLowerCase());
+    }
+
+    function validarSenha(senha) {
+      return senha.length >= 6;
+    }
+
+    function MiniBar({ label, value, max, color }) {
+      const widthPerc = max > 0 ? (value / max) * 100 : 0;
+      return (
+        <div className="mb-2">
+          <div className="flex justify-between mb-1 text-xs text-gray-400">
+            <span>{label}</span>
+            <span className="font-semibold">{value}</span>
+          </div>
+          <div className="bg-gray-700 rounded h-2">
+            <div className="h-2 rounded" style={{ width: `${widthPerc}%`, backgroundColor: color, transition: 'width 0.3s' }}></div>
+          </div>
+        </div>
+      );
+    }
+
+    function DashboardMetrics({ agendamentos }) {
+      const diasSemana = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+      const esportesLabels = { volei: 'Vôlei', beachtennis: 'Beach Tennis', futebol: 'Futebol' };
+
+      const countsPorDia = diasSemana.map((d, i) => {
+        const count = agendamentos.filter(a => (new Date(a.data)).getDay() === i).length;
+        return { label: d, value: count };
+      });
+      const maxDia = countsPorDia.reduce((max, v) => v.value > max ? v.value : max, 1);
+
+      const countsPorEsporte = Object.entries(esportesLabels).map(([id, label]) => ({
+        label,
+        value: agendamentos.filter(a => a.esporte === id).length
+      }));
+      const maxEsporte = countsPorEsporte.reduce((max, v) => v.value > max ? v.value : max, 1);
+
+      const horariosCount = {};
+      agendamentos.forEach(ag => horariosCount[ag.hora] = (horariosCount[ag.hora] || 0) + 1);
+      const topHorarios = Object.entries(horariosCount).sort((a, b) => b[1] - a[1]).slice(0, 5);
+      const maxHorario = topHorarios.length ? topHorarios[0][1] : 1;
+
+      return (
+        <div className="space-y-6 max-w-3xl mx-auto text-gray-100">
+          <h3 className="text-xl font-bold mb-4">Métricas</h3>
+          <section aria-label="Agendamentos por dia da semana" className="mb-4 p-4 bg-gray-800 rounded">
+            <h4 className="font-semibold mb-3">Agendamentos por Dia da Semana</h4>
+            {countsPorDia.map(({ label, value }) => (
+              <MiniBar key={label} label={label} value={value} max={maxDia} color="#0ea5e9" />
+            ))}
+          </section>
+
+          <section aria-label="Agendamentos por esportes" className="mb-4 p-4 bg-gray-800 rounded">
+            <h4 className="font-semibold mb-3">Esportes mais procurados</h4>
+            {countsPorEsporte.map(({ label, value }) => (
+              <MiniBar key={label} label={label} value={value} max={maxEsporte} color="#818cf8" />
+            ))}
+          </section>
+
+          <section aria-label="Top horários agendados" className="mb-4 p-4 bg-gray-800 rounded">
+            <h4 className="font-semibold mb-3">Top 5 Horários</h4>
+            {topHorarios.map(([hora, count]) => (
+              <MiniBar key={hora} label={hora} value={count} max={maxHorario} color="#4ade80" />
+            ))}
+          </section>
+        </div>
+      );
+    }
+
+    function ModalCancelamento({ agendamento, onClose, onConfirm }) {
+      if (!agendamento) return null;
+      const msg = `Aviso de Cancelamento - Arena Vida\nOlá, ${agendamento.nome}. Seu agendamento foi cancelado.\nData: ${agendamento.data}\nHora: ${agendamento.hora}\nEsporte: ${agendamento.esporte}`;
+      const waLink = `https://wa.me/${agendamento.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(msg)}`;
+
+      return (
+        <div className="fixed inset-0 bg-black bg-opacity-80 flex items-center justify-center p-4 z-50" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+          <div className="bg-gray-800 rounded-lg p-6 max-w-md w-full space-y-6 text-gray-100">
+            <h3 id="modal-title" className="text-2xl font-bold text-yellow-400">⚠️ Confirmar Cancelamento</h3>
+            <p><strong>Cliente:</strong> {agendamento.nome}</p>
+            <p><strong>Data:</strong> {agendamento.data}</p>
+            <p><strong>Hora:</strong> {agendamento.hora}</p>
+            <p><strong>Esporte:</strong> {agendamento.esporte}</p>
+            <a href={waLink} target="_blank" rel="noopener noreferrer" className="block text-center bg-sky-600 hover:bg-sky-700 rounded py-3 font-semibold">
+              📲 Notificar Cancelamento via WhatsApp
+            </a>
+            <button onClick={onConfirm} className="w-full bg-red-600 hover:bg-red-700 rounded py-3 font-semibold">Confirmar Cancelamento</button>
+            <button onClick={onClose} className="w-full bg-gray-700 hover:bg-gray-600 rounded py-2 font-semibold">Fechar</button>
+          </div>
+        </div>
+      );
+    }
+
+    function ListaAgendamentos({ agendamentos, onCancel }) {
+      const [modalData, setModalData] = React.useState(null);
+
+      return (
+        <>
+          {agendamentos.length === 0 ? (
+            <p>Nenhum agendamento registrado.</p>
+          ) : (
+            <div className="overflow-auto max-h-[350px] border border-gray-700 rounded text-sm text-gray-300" role="region" aria-label="Lista de agendamentos">
+              <table className="min-w-full table-fixed border-collapse">
+                <thead className="sticky top-0 bg-gray-800 text-left">
+                  <tr>
+                    <th className="p-2 border border-gray-700">Nome</th>
+                    <th className="p-2 border border-gray-700">E-mail</th>
+                    <th className="p-2 border border-gray-700">WhatsApp</th>
+                    <th className="p-2 border border-gray-700">Esporte</th>
+                    <th className="p-2 border border-gray-700">Data</th>
+                    <th className="p-2 border border-gray-700">Hora</th>
+                    <th className="p-2 border border-gray-700">Identificador</th>
+                    <th className="p-2 border border-gray-700 w-16">Ações</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {agendamentos.map(ag => (
+                    <tr key={ag.id} className="odd:bg-gray-900 even:bg-gray-800">
+                      <td className="p-1 border border-gray-700">{ag.nome}</td>
+                      <td className="p-1 border border-gray-700">{ag.email}</td>
+                      <td className="p-1 border border-gray-700">{ag.whatsapp}</td>
+                      <td className="p-1 border border-gray-700">{ag.esporte}</td>
+                      <td className="p-1 border border-gray-700">{ag.data}</td>
+                      <td className="p-1 border border-gray-700">{ag.hora}</td>
+                      <td className="p-1 border border-gray-700">{ag.identificador}</td>
+                      <td className="p-1 border border-gray-700 text-center">
+                        <button title="Cancelar agendamento" onClick={() => setModalData(ag)} className="text-red-500 hover:text-red-600" aria-label={`Cancelar agendamento de ${ag.nome}`}>
+                          <X className="inline-block w-5 h-5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <ModalCancelamento
+            agendamento={modalData}
+            onClose={() => setModalData(null)}
+            onConfirm={() => { if (modalData) { onCancel(modalData.id); } setModalData(null); }}
+          />
+        </>
+      );
+    }
+
+    function EmailsAutorizados({ emails, reload }) {
+      const [novoEmail, setNovoEmail] = React.useState('');
+      const [loadingAdd, setLoadingAdd] = React.useState(false);
+      const [loadingDel, setLoadingDel] = React.useState(false);
+      const [listaEmails, setListaEmails] = React.useState([...emails]);
+
+      React.useEffect(() => {
+        setListaEmails([...emails]);
+      }, [emails]);
+
+      async function addEmail() {
+        if (!novoEmail.trim()) return;
+        setLoadingAdd(true);
+        try {
+          const res = await fetch('/api/emails-autorizados', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: novoEmail.toLowerCase() })
+          });
+          if (!res.ok) {
+            alert('Erro ao adicionar email.');
+          } else {
+            setListaEmails(l => [...l, { email: novoEmail.toLowerCase() }]);
+            setNovoEmail('');
+            reload();
+          }
+        } finally {
+          setLoadingAdd(false);
+        }
+      }
+
+      async function removeEmail(email) {
+        if (!email) return;
+        if (!confirm(`Remover email ${email}?`)) return;
+        setLoadingDel(true);
+        try {
+          const res = await fetch(`/api/emails-autorizados?email=${encodeURIComponent(email)}`, { method: 'DELETE' });
+          if (!res.ok) {
+            alert('Erro ao remover email.');
+          } else {
+            setListaEmails(l => l.filter(e => e.email !== email));
+            reload();
+          }
+        } finally {
+          setLoadingDel(false);
+        }
+      }
+
+      return (
+        <div>
+          <div className="flex gap-2 mb-4">
+            <input placeholder="novo@email.com" value={novoEmail} onChange={e => setNovoEmail(e.target.value)} className="flex-grow rounded border border-gray-700 bg-gray-800 px-3 py-2 text-gray-100" type="email" aria-label="Novo email autorizado" onKeyDown={e => e.key === 'Enter' && addEmail()} disabled={loadingAdd} />
+            <button onClick={addEmail} disabled={!novoEmail.trim() || loadingAdd} className="bg-green-600 hover:bg-green-700 rounded px-4 py-2 font-semibold">{loadingAdd ? '...' : 'Autorizar'}</button>
+          </div>
+          {listaEmails.length === 0 ? (<p className="text-gray-400">Nenhum e-mail autorizado.</p>) : (
+            <ul className="space-y-1 max-h-64 overflow-auto border border-gray-700 rounded p-2" role="list">
+              {listaEmails.map(({ email }) => (
+                <li key={email} className="flex justify-between items-center bg-gray-800 px-3 py-1 rounded">
+                  <span>{email}</span>
+                  <button onClick={() => removeEmail(email)} disabled={loadingDel} aria-label={`Remover ${email}`} className="text-red-500 hover:text-red-600">
+                    <X className="w-4 h-4" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      );
+    }
+
+    function AdminApp() {
+      const [view, setView] = React.useState(STATES.LOGIN);
+      const [emailLogin, setEmailLogin] = React.useState('');
+      const [senhaLogin, setSenhaLogin] = React.useState('');
+      const [nomeCadastro, setNomeCadastro] = React.useState('');
+      const [emailCadastro, setEmailCadastro] = React.useState('');
+      const [funcaoCadastro, setFuncaoCadastro] = React.useState('');
+      const [msgErro, setMsgErro] = React.useState('');
+      const [msgSucesso, setMsgSucesso] = React.useState('');
+      const [userAtivo, setUserAtivo] = React.useState(null);
+
+      const resetMsgs = () => {
+        setMsgErro('');
+        setMsgSucesso('');
+      };
+
+      const [emailCriarSenha, setEmailCriarSenha] = React.useState('');
+      const [novaSenha, setNovaSenha] = React.useState('');
+      const [confirmaSenha, setConfirmaSenha] = React.useState('');
+
+      // Dashboard states
+      const [aba, setAba] = React.useState('metr');
+      const [agendamentos, setAgendamentos] = React.useState([]);
+      const [emailsAutorizados, setEmailsAutorizados] = React.useState([]);
+      const [tempoSlot, setTempoSlot] = React.useState(null);
+      const [loadingDash, setLoadingDash] = React.useState(false);
+      const [deletando, setDeletando] = React.useState(false);
+
+      React.useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
+        const v = params.get('view');
+        const em = params.get('email');
+        if (v === 'criar-senha' && em) {
+          setView(STATES.DEFINICAO_SENHA);
+          setEmailCriarSenha(em.toLowerCase());
+          resetMsgs();
+        }
+      }, []);
+
+      async function handleLogin(e) {
+        e.preventDefault();
+        resetMsgs();
+
+        if (!validarEmail(emailLogin)) {
+          setMsgErro('E-mail inválido.');
+          return;
+        }
+        if (!senhaLogin) {
+          setMsgErro('Informe a senha.');
+          return;
+        }
+
+        try {
+          const res = await fetch('/api/admin/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: emailLogin.toLowerCase(), senha: senhaLogin })
+          });
+          const data = await res.json().catch(() => null);
+
+          if (!res.ok || !data) {
+            setMsgErro((data && data.error) || 'Credenciais inválidas ou usuário não ativo.');
+            return;
+          }
+
+          setUserAtivo(data);
+          setMsgSucesso(`Bem-vindo, ${data.nome}!`);
+          setView(STATES.DASHBOARD);
+        } catch (err) {
+          setMsgErro('Erro inesperado no login.');
+          console.error(err);
+        }
+      }
+
+      async function handleCadastro(e) {
+        e.preventDefault();
+        resetMsgs();
+
+        if (!nomeCadastro.trim() || !emailCadastro.trim() || !funcaoCadastro.trim()) {
+          setMsgErro('Preencha todos os campos.');
+          return;
+        }
+        if (!validarEmail(emailCadastro)) {
+          setMsgErro('E-mail inválido.');
+          return;
+        }
+
+        try {
+          const res = await fetch('/api/admin/cadastro', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              nome: nomeCadastro.trim(),
+              email: emailCadastro.toLowerCase(),
+              funcao: funcaoCadastro.trim()
+            })
+          });
+
+          if (!res.ok) {
+            setMsgErro('E-mail já cadastrado ou erro no cadastro.');
+            return;
+          }
+
+          setMsgSucesso('Cadastro iniciado! Verifique seu e-mail para criar sua senha.');
+          setNomeCadastro('');
+          setEmailCadastro('');
+          setFuncaoCadastro('');
+        } catch (err) {
+          setMsgErro('Erro inesperado no cadastro.');
+          console.error(err);
+        }
+      }
+
+      async function handleDefinirSenha(e) {
+        e.preventDefault();
+        resetMsgs();
+
+        if (!validarSenha(novaSenha)) {
+          setMsgErro('Senha deve ter ao menos 6 caracteres.');
+          return;
+        }
+        if (novaSenha !== confirmaSenha) {
+          setMsgErro('As senhas não conferem.');
+          return;
+        }
+
+        try {
+          const res = await fetch('/api/admin/definir-senha', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: emailCriarSenha, senha: novaSenha })
+          });
+
+          if (!res.ok) {
+            setMsgErro('Erro ao salvar nova senha.');
+            return;
+          }
+
+          setMsgSucesso('Senha atualizada com sucesso! Redirecionando para login...');
+          setTimeout(() => {
+            setView(STATES.LOGIN);
+            setEmailLogin(emailCriarSenha);
+            setSenhaLogin('');
+            setEmailCriarSenha('');
+            setNovaSenha('');
+            setConfirmaSenha('');
+            setMsgSucesso('');
+          }, 2500);
+
+        } catch (err) {
+          setMsgErro('Erro inesperado ao definir senha.');
+          console.error(err);
+        }
+      }
+
+      async function carregarDashboard() {
+        try {
+          setLoadingDash(true);
+          const [configRes, agendRes, emailsRes] = await Promise.all([
+            fetch('/api/config'),
+            fetch('/api/agendamentos'),
+            fetch('/api/emails-autorizados')
+          ]);
+          const cfg = await configRes.json().catch(() => null);
+          const ags = await agendRes.json().catch(() => []);
+          const ems = await emailsRes.json().catch(() => []);
+          setTempoSlot(cfg && cfg.tempo_slot ? Number(cfg.tempo_slot) : null);
+          setAgendamentos(Array.isArray(ags) ? ags : []);
+          setEmailsAutorizados(Array.isArray(ems) ? ems : []);
+        } catch (err) {
+          console.error(err);
+        } finally {
+          setLoadingDash(false);
+        }
+      }
+
+      React.useEffect(() => {
+        if (view === STATES.DASHBOARD) {
+          carregarDashboard();
+        }
+      }, [view]);
+
+      async function excluirAgendamento(id) {
+        if (!id) return;
+        setDeletando(true);
+        try {
+          const res = await fetch(`/api/agendamentos/${id}`, { method: 'DELETE' });
+          if (!res.ok) {
+            alert('Erro ao excluir agendamento.');
+            setDeletando(false);
+            return;
+          }
+          setDeletando(false);
+          carregarDashboard();
+          alert('Agendamento removido com sucesso.');
+        } catch (err) {
+          alert('Erro inesperado ao excluir.');
+          setDeletando(false);
+        }
+      }
+
+      if (view === STATES.DEFINICAO_SENHA) {
+        return (
+          <div className="max-w-md mx-auto p-6 bg-gray-800 rounded-lg shadow-lg space-y-4">
+            <h2 className="text-2xl font-bold text-green-400 mb-4 text-center">Definição de Senha</h2>
+            <form onSubmit={handleDefinirSenha} noValidate aria-label="Formulário definir senha">
+              <label className="block mb-2 font-semibold">
+                E-mail
+                <input type="email" className="w-full rounded border border-gray-700 bg-gray-900 px-3 py-2 text-gray-100 cursor-not-allowed" value={emailCriarSenha} disabled aria-disabled="true" readOnly />
+              </label>
+              <label className="block mb-2 font-semibold">
+                Nova Senha
+                <input type="password" className="w-full rounded border border-gray-700 bg-gray-900 px-3 py-2 text-gray-100" value={novaSenha} onChange={e => setNovaSenha(e.target.value)} required minLength={6} autoComplete="new-password" />
+              </label>
+              <label className="block mb-4 font-semibold">
+                Confirme a Senha
+                <input type="password" className="w-full rounded border border-gray-700 bg-gray-900 px-3 py-2 text-gray-100" value={confirmaSenha} onChange={e => setConfirmaSenha(e.target.value)} required minLength={6} autoComplete="new-password" />
+              </label>
+              {msgErro && <p className="text-red-500 font-semibold mb-2" role="alert">{msgErro}</p>}
+              {msgSucesso && <p className="text-green-500 font-semibold mb-2">{msgSucesso}</p>}
+              <button type="submit" className="w-full bg-green-600 hover:bg-green-700 py-3 rounded font-semibold">Salvar Senha</button>
+            </form>
+          </div>
+        );
+      }
+
+      if (!userAtivo) {
+        return (
+          <div className="max-w-md mx-auto p-6 bg-gray-800 rounded-lg shadow-lg space-y-6">
+            <div className="flex justify-center gap-6 border-b border-gray-700 pb-4" role="tablist" aria-label="Alternar entre Login e Cadastro">
+              <button role="tab" aria-selected={view === STATES.LOGIN} onClick={() => { setView(STATES.LOGIN); resetMsgs(); }} className={`px-4 py-2 font-semibold rounded-t-md ${view === STATES.LOGIN ? 'bg-green-600 text-white' : 'text-gray-300 hover:bg-green-700'}`}>
+                <LogIn className="inline-block w-5 h-5 mr-1" />
+                Fazer Login
+              </button>
+              <button role="tab" aria-selected={view === STATES.CADASTRO} onClick={() => { setView(STATES.CADASTRO); resetMsgs(); }} className={`px-4 py-2 font-semibold rounded-t-md ${view === STATES.CADASTRO ? 'bg-green-600 text-white' : 'text-gray-300 hover:bg-green-700'}`} >
+                <UserPlus className="inline-block w-5 h-5 mr-1" />
+                Cadastrar Novo Admin
+              </button>
+            </div>
+
+            {view === STATES.LOGIN && (
+              <form onSubmit={handleLogin} className="space-y-4" noValidate aria-label="Formulário de login admin">
+                <div>
+                  <label htmlFor="login-email" className="block mb-1 font-medium">E-mail</label>
+                  <input id="login-email" type="email" className="w-full rounded border border-gray-700 bg-gray-900 px-3 py-2 text-gray-100" placeholder="seu@email.com" value={emailLogin} onChange={e => setEmailLogin(e.target.value)} required autoComplete="username" />
+                </div>
+                <div>
+                  <label htmlFor="login-senha" className="block mb-1 font-medium">Senha</label>
+                  <input id="login-senha" type="password" className="w-full rounded border border-gray-700 bg-gray-900 px-3 py-2 text-gray-100" placeholder="Sua senha" value={senhaLogin} onChange={e => setSenhaLogin(e.target.value)} required autoComplete="current-password" />
+                </div>
+                {msgErro && <p className="text-red-500 font-semibold" role="alert">{msgErro}</p>}
+                {msgSucesso && <p className="text-green-500 font-semibold">{msgSucesso}</p>}
+                <button type="submit" className="w-full bg-green-600 hover:bg-green-700 py-3 rounded font-semibold mt-3">Entrar</button>
+              </form>
+            )}
+
+            {view === STATES.CADASTRO && (
+              <form onSubmit={handleCadastro} className="space-y-4" noValidate aria-label="Formulário de cadastro admin">
+                <div>
+                  <label htmlFor="cad-nome" className="block mb-1 font-medium">Nome</label>
+                  <input id="cad-nome" type="text" className="w-full rounded border border-gray-700 bg-gray-900 px-3 py-2 text-gray-100" placeholder="Nome completo" value={nomeCadastro} onChange={e => setNomeCadastro(e.target.value)} required autoComplete="name" />
+                </div>
+                <div>
+                  <label htmlFor="cad-email" className="block mb-1 font-medium">E-mail</label>
+                  <input id="cad-email" type="email" className="w-full rounded border border-gray-700 bg-gray-900 px-3 py-2 text-gray-100" placeholder="seu@email.com" value={emailCadastro} onChange={e => setEmailCadastro(e.target.value)} required autoComplete="email" />
+                </div>
+                <div>
+                  <label htmlFor="cad-funcao" className="block mb-1 font-medium">Função</label>
+                  <input id="cad-funcao" type="text" className="w-full rounded border border-gray-700 bg-gray-900 px-3 py-2 text-gray-100" placeholder="Função (ex: Administrador)" value={funcaoCadastro} onChange={e => setFuncaoCadastro(e.target.value)} required autoComplete="organization-title" />
+                </div>
+                {msgErro && <p className="text-red-500 font-semibold" role="alert">{msgErro}</p>}
+                {msgSucesso && <p className="text-green-500 font-semibold">{msgSucesso}</p>}
+                <button type="submit" className="w-full bg-green-600 hover:bg-green-700 py-3 rounded font-semibold mt-3">Enviar Cadastro</button>
+              </form>
+            )}
+          </div>
+        );
+      }
+
+      if (userAtivo) {
+        return (
+          <div className="max-w-5xl mx-auto p-6 bg-gray-800 rounded-lg shadow-lg space-y-6 text-gray-100">
+            <header className="flex justify-between items-center">
+              <h2 className="text-3xl font-bold text-green-400">Dashboard - Arena Vida</h2>
+              <button onClick={() => { setUserAtivo(null); setView(STATES.LOGIN); setMsgErro(''); setMsgSucesso(''); }} title="Sair" className="flex items-center gap-2 bg-red-600 hover:bg-red-700 rounded px-4 py-2 font-semibold">
+                <LogOut className="w-5 h-5" /> Sair
+              </button>
+            </header>
+
+            <nav className="flex gap-4 border-b border-gray-700 mb-4" role="tablist" aria-label="Navegação principal admin">
+              <button role="tab" aria-selected={aba === 'metr'} onClick={() => setAba('metr')} className={`px-4 py-2 rounded-t-md font-semibold ${aba === 'metr' ? 'bg-green-700 text-white' : 'text-gray-300 hover:bg-green-700'}`}>
+                Métricas
+              </button>
+              <button role="tab" aria-selected={aba === 'email'} onClick={() => setAba('email')} className={`px-4 py-2 rounded-t-md font-semibold ${aba === 'email' ? 'bg-green-700 text-white' : 'text-gray-300 hover:bg-green-700'}`}>
+                E-mails Autorizados
+              </button>
+              <button role="tab" aria-selected={aba === 'agend'} onClick={() => setAba('agend')} className={`px-4 py-2 rounded-t-md font-semibold ${aba === 'agend' ? 'bg-green-700 text-white' : 'text-gray-300 hover:bg-green-700'}`}>
+                Agendamentos
+              </button>
+            </nav>
+
+            {loadingDash && <p>Carregando dados...</p>}
+
+            {!loadingDash && aba === 'metr' && (
+              <DashboardMetrics agendamentos={agendamentos} />
+            )}
+
+            {!loadingDash && aba === 'email' && (
+              <EmailsAutorizados emails={emailsAutorizados} reload={carregarDashboard} />
+            )}
+
+            {!loadingDash && aba === 'agend' && (
+              <ListaAgendamentos agendamentos={agendamentos} onCancel={excluirAgendamento} />
+            )}
+          </div>
+        );
+      }
+
+      return null;
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<AdminApp />);
+  </script>
+</body>
+</html>
